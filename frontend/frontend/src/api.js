@@ -125,6 +125,11 @@ export const deleteMeeting     = (id)   => api.delete(`/meetings/${id}`);
 export const getOnlineTests       = ()             => api.get("/online-tests");
 export const getOnlineTest        = (id)           => api.get(`/online-tests/${id}`);
 export const createOnlineTest     = (data)         => api.post("/online-tests", data);
+export const readQuestionFile     = (file)         => {
+  const form = new FormData();
+  form.append("file", file);
+  return api.post("/online-tests/read-file", form, { headers: { "Content-Type": "multipart/form-data" } });
+};
 export const setOnlineTestOpen    = (id, isOpen)   => api.patch(`/online-tests/${id}`, { is_open: isOpen });
 export const deleteOnlineTest     = (id)           => api.delete(`/online-tests/${id}`);
 export const deleteTestSubmission = (testId, id)   => api.delete(`/online-tests/${testId}/submissions/${id}`);

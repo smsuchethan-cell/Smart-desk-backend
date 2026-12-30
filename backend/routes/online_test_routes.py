@@ -1,6 +1,6 @@
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,8 +9,11 @@ from database.db import get_db
 from models.online_test import OnlineTest, TestSubmission
 from schemas.online_test import FeedbackCreate, OnlineTestCreate, OnlineTestStatus, SubmissionCreate
 from utils.auth import require_auth
+from utils.document_text import extract_text
 
 router = APIRouter()
+
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
 
 def _get_test(db: Session, test_id: int) -> OnlineTest:
@@ -48,6 +51,18 @@ def create_test(payload: OnlineTestCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(test)
     return _summary(test)
+
+
+# Only reads the text out; nothing is saved until staff check the questions.
+@router.post("/online-tests/read-file", dependencies=[Depends(require_auth)])
+def read_question_file(file: UploadFile = File(...)):
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "This file is too large (over 15 MB)")
+    try:
+        return {"text": extract_text(file.filename, data)}
+    except ValueError as err:
+        raise HTTPException(400, str(err))
 
 
 @router.get("/online-tests", dependencies=[Depends(require_auth)])

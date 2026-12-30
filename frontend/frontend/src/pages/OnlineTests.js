@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  getOnlineTests, getOnlineTest, createOnlineTest, setOnlineTestOpen, deleteOnlineTest, deleteTestSubmission,
+  getOnlineTests, getOnlineTest, createOnlineTest, readQuestionFile, setOnlineTestOpen, deleteOnlineTest, deleteTestSubmission,
 } from "../api";
 import AnswerReport from "../components/AnswerReport";
 import { IMPORT_EXAMPLE, parseTests } from "../utils/parseTests";
@@ -132,86 +132,121 @@ function TestForm({ initial, onCancel, onCreated }) {
   );
 }
 
-// Checks every pasted test before anything is created.
-function readImport(text) {
+// Checks everything that was read before anything is created.
+function readImport(text, fallbackTitle) {
   if (!text.trim()) return { tests: [] };
-  const { error, tests } = parseTests(text);
+  const { error, tests, skipped } = parseTests(text, fallbackTitle);
   if (error) return { error, tests: [] };
   const ready = [];
   for (const test of tests) {
-    if (!test.questions.length) return { error: `"${test.title}" has no questions`, tests: [] };
-    const result = validate(test);
+    const result = validate({ ...test, title: test.title.slice(0, 255) });
     if (result.error) return { error: `"${test.title}" — ${result.error}`, tests: [] };
     ready.push(result.data);
   }
-  return { tests: ready };
+  return { tests: ready, skipped };
 }
 
-function ImportTests({ onClose }) {
+const sameTitle = (title) => title.toLowerCase().replace(/[-–—\s]+/g, " ").trim();
+
+function ImportTests({ existingTitles, onClose }) {
   const [text, setText] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [picked, setPicked] = useState({});
   const [created, setCreated] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const { error, tests } = useMemo(() => readImport(text), [text]);
+  const [busy, setBusy] = useState(null);
+  const { error, tests, skipped } = useMemo(
+    () => readImport(text, fileName.replace(/\.[^.]+$/, "") || undefined), [text, fileName]);
+
+  const alreadyAdded = (test) => existingTitles.some(t => sameTitle(t) === sameTitle(test.title));
+  const isPicked = (test, i) => picked[i] ?? !alreadyAdded(test);
+  const chosen = tests.filter(isPicked);
+  const remaining = chosen.length - created;
+  const locked = busy !== null || created > 0;
+
+  const show = (nextText, name = "") => { setText(nextText); setFileName(name); setPicked({}); };
 
   const chooseFile = async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (file) setText(await file.text());
+    if (!file) return;
+    setBusy("reading");
+    try {
+      show(/\.txt$/i.test(file.name) ? await file.text() : (await readQuestionFile(file)).data.text, file.name);
+    } catch (err) {
+      toast.error(errorText(err, "Couldn't read the file — please try again"), { duration: 7000 });
+    } finally {
+      setBusy(null);
+    }
   };
 
   const submit = async () => {
-    setSaving(true);
+    setBusy("creating");
     let done = created;
     try {
       // One at a time, last first, so the newest-first list shows them in order.
-      for (; done < tests.length; done++) await createOnlineTest(tests[tests.length - 1 - done]);
+      for (; done < chosen.length; done++) await createOnlineTest(chosen[chosen.length - 1 - done]);
       toast.success(`${done} test${done > 1 ? "s" : ""} created`);
       onClose();
     } catch (err) {
       setCreated(done);
-      setSaving(false);
-      toast.error(errorText(err, `${done} of ${tests.length} created — press the button again to continue`));
+      setBusy(null);
+      toast.error(errorText(err, `${done} of ${chosen.length} created — press the button again to continue`));
     }
   };
 
-  const locked = saving || created > 0;
   return (
     <div className="page fade-in">
       <h2 style={{ marginBottom: 20 }}>📥 Import questions</h2>
       <div className="card" style={{ marginBottom: 16 }}>
-        <label className="btn btn-ghost btn-sm" style={{ marginBottom: 12 }}>
-          Choose a text file
-          <input type="file" accept=".txt,text/plain" disabled={locked} onChange={chooseFile} style={{ width: 0, height: 0, opacity: 0, position: "absolute" }} />
+        <p style={{ marginBottom: 12 }}>
+          Upload your question paper as it is. The multiple-choice questions and answer key are picked out, and each chapter becomes a test.
+        </p>
+        <label className="btn btn-primary" style={{ marginBottom: 16, opacity: locked ? 0.5 : 1 }}>
+          {busy === "reading" ? "Reading…" : "📄 Upload PDF, Word or text file"}
+          <input type="file" accept=".pdf,.docx,.txt" disabled={locked} onChange={chooseFile} style={{ width: 0, height: 0, opacity: 0, position: "absolute" }} />
         </label>
         <div className="form-group" style={{ marginBottom: 0 }}>
-          <label className="form-label" htmlFor="import-text">Or paste the questions here. Start each test with a "Title:" line.</label>
-          <textarea id="import-text" className="form-textarea" style={{ minHeight: 280 }} placeholder={IMPORT_EXAMPLE}
-            value={text} readOnly={locked} onChange={e => setText(e.target.value)} />
+          <label className="form-label" htmlFor="import-text">Or paste the questions here. You can also correct the text after uploading.</label>
+          <textarea id="import-text" className="form-textarea" style={{ minHeight: 220 }} placeholder={IMPORT_EXAMPLE}
+            value={text} readOnly={locked} onChange={e => { setText(e.target.value); setPicked({}); }} />
         </div>
         {error && <p role="alert" style={{ color: "var(--danger)", marginTop: 12 }}>{error}</p>}
       </div>
 
+      {tests.length > 0 && (
+        <p style={{ marginBottom: 12 }}>
+          <strong>Tick the tests to create.</strong> Click a title to check its questions.
+          {skipped > 0 && ` ${skipped} written question${skipped > 1 ? "s were" : " was"} left out.`}
+        </p>
+      )}
       {tests.map((test, i) => (
-        <details key={i} className="card" style={{ marginBottom: 12 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>{test.title} · {test.questions.length} question{test.questions.length > 1 ? "s" : ""}</summary>
-          {test.questions.map((q, j) => (
-            <div key={j} style={{ marginTop: 14, overflowWrap: "anywhere" }}>
-              <strong style={{ whiteSpace: "pre-wrap" }}>{j + 1}. {q.text}</strong>
-              {q.options.map((option, k) => (
-                <div key={k} style={{ paddingLeft: 16, color: k === q.correct ? "var(--accent2)" : undefined, fontWeight: k === q.correct ? 700 : 400 }}>
-                  {String.fromCharCode(65 + k)}. {option}{k === q.correct && " ✓"}
-                </div>
-              ))}
-            </div>
-          ))}
-        </details>
+        <div key={i} className="card" style={{ marginBottom: 12, display: "flex", gap: 14, alignItems: "flex-start" }}>
+          <input type="checkbox" style={{ marginTop: 6 }} aria-label={`Create ${test.title}`} disabled={locked}
+            checked={isPicked(test, i)} onChange={e => setPicked({ ...picked, [i]: e.target.checked })} />
+          <details style={{ flex: 1, minWidth: 0 }}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+              {test.title} · {test.questions.length} question{test.questions.length > 1 ? "s" : ""}
+              {alreadyAdded(test) && <span className="badge badge-yellow" style={{ marginLeft: 8 }}>Already added</span>}
+            </summary>
+            {test.questions.map((q, j) => (
+              <div key={j} style={{ marginTop: 14, overflowWrap: "anywhere" }}>
+                <strong style={{ whiteSpace: "pre-wrap" }}>{j + 1}. {q.text}</strong>
+                {q.options.map((option, k) => (
+                  <div key={k} style={{ paddingLeft: 16, color: k === q.correct ? "var(--accent2)" : undefined, fontWeight: k === q.correct ? 700 : 400 }}>
+                    {String.fromCharCode(65 + k)}. {option}{k === q.correct && " ✓"}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </details>
+        </div>
       ))}
 
       <div style={{ display: "flex", gap: 12 }}>
-        <button className="btn btn-primary" disabled={saving || !tests.length} onClick={submit}>
-          {saving ? "Creating…" : `Create ${tests.length - created || ""} test${tests.length - created === 1 ? "" : "s"}`}
+        <button className="btn btn-primary" disabled={busy !== null || !remaining} onClick={submit}>
+          {busy === "creating" ? "Creating…" : `Create ${remaining || ""} test${remaining === 1 ? "" : "s"}`}
         </button>
-        <button className="btn btn-ghost" disabled={saving} onClick={onClose}>{created ? "Close" : "Cancel"}</button>
+        <button className="btn btn-ghost" disabled={busy !== null} onClick={onClose}>{created ? "Close" : "Cancel"}</button>
       </div>
     </div>
   );
@@ -321,7 +356,7 @@ export default function OnlineTests() {
   };
 
   if (draft) return <TestForm initial={draft} onCancel={() => setDraft(null)} onCreated={() => { setDraft(null); load(); }} />;
-  if (importing) return <ImportTests onClose={() => { setImporting(false); load(); }} />;
+  if (importing) return <ImportTests existingTitles={(tests || []).map(t => t.title)} onClose={() => { setImporting(false); load(); }} />;
   if (resultsId) return <TestResults testId={resultsId} onBack={() => { setResultsId(null); load(); }} />;
   if (!tests && !failed) return <div className="loading-center"><div className="spinner" /></div>;
 
