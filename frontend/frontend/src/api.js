@@ -121,4 +121,17 @@ export const getMeetingsStatus = () => api.get("/meetings/status");
 export const createMeeting     = (data) => api.post("/meetings", data);
 export const deleteMeeting     = (id)   => api.delete(`/meetings/${id}`);
 
+// ── Online tests (School mode) ────────────────────────────────
+export const getOnlineTests       = ()             => api.get("/online-tests");
+export const getOnlineTest        = (id)           => api.get(`/online-tests/${id}`);
+export const createOnlineTest     = (data)         => api.post("/online-tests", data);
+export const setOnlineTestOpen    = (id, isOpen)   => api.patch(`/online-tests/${id}`, { is_open: isOpen });
+export const deleteOnlineTest     = (id)           => api.delete(`/online-tests/${id}`);
+export const deleteTestSubmission = (testId, id)   => api.delete(`/online-tests/${testId}/submissions/${id}`);
+// Used by students from the shared link — no login
+export const openPublicTest       = (code)         => api.get(`/public-tests/${code}`);
+export const submitPublicTest     = (code, data)   => api.post(`/public-tests/${code}/submit`, data);
+export const getTestResult        = (token)        => api.get(`/test-results/${token}`);
+export const submitTestFeedback   = (token, data)  => api.post(`/test-results/${token}/feedback`, data);
+
 export default api;

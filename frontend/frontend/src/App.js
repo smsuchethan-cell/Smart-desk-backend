@@ -27,6 +27,8 @@ import Footfall        from "./pages/Footfall";
 import Reports         from "./pages/Reports";
 import Employees       from "./pages/Employees";
 import Meetings        from "./pages/Meetings";
+import OnlineTests     from "./pages/OnlineTests";
+import TakeTest        from "./pages/TakeTest";
 import ModeLanding     from "./pages/ModeLanding";
 import Login           from "./pages/Login";
 import HelpBot         from "./components/HelpBot";
@@ -44,6 +46,7 @@ const NAV_BY_MODE = {
     { to: "/school-analytics", label: "Analytics", icon: "📈" },
     { to: "/holidays-leave", label: "Holidays",   icon: "📅" },
     { to: "/students",       label: "Students",   icon: "🎓" },
+    { to: "/tests",          label: "Tests",      icon: "📝" },
   ],
   Corporate: [
     { to: "/",          label: "Dashboard", icon: "📊", end: true },
@@ -197,6 +200,7 @@ function AdminShell() {
           <Route path="/reports"    element={<Reports />} />
           <Route path="/employees"  element={<Employees />} />
           <Route path="/meetings"   element={<Meetings />} />
+          <Route path="/tests"      element={<OnlineTests />} />
         </Routes>
       </div>
       <HelpBot />
@@ -216,6 +220,7 @@ export default function App() {
           <Route path="/attendee/:qrId" element={<AttendeeView />} />
           <Route path="/register/:eventId" element={<RegisterAttendee />} />
           <Route path="/gate" element={<GateCheckIn />} />
+          <Route path="/test/:code" element={<TakeTest />} />
           {/* Everything else is the staff-facing admin app. */}
           <Route path="/*" element={<AdminShell />} />
         </Routes>

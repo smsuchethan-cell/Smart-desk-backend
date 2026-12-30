@@ -7,7 +7,7 @@ import os
 from database.db import engine, Base
 
 # Import all models so SQLAlchemy registers them before create_all
-from models import product, event, attendee, attendance, scan_log, enquiry, student, school_attendance, holiday, leave, stall_status, employee, employee_checkin, meeting  # noqa
+from models import product, event, attendee, attendance, scan_log, enquiry, student, school_attendance, holiday, leave, stall_status, employee, employee_checkin, meeting, online_test  # noqa
 
 from routes import (
     product_routes,
@@ -22,6 +22,7 @@ from routes import (
     corporate_routes,
     auth_routes,
     chat_routes,
+    online_test_routes,
 )
 from fastapi import Depends
 from utils.auth import require_auth
@@ -85,6 +86,7 @@ app.include_router(school_routes.router,    prefix="/api/v1", tags=["School"])
 app.include_router(corporate_routes.router, prefix="/api/v1", tags=["Corporate"], dependencies=[Depends(require_auth)])
 app.include_router(auth_routes.router,      prefix="/api/v1", tags=["Auth"])
 app.include_router(chat_routes.router,      prefix="/api/v1", tags=["Help Bot"])
+app.include_router(online_test_routes.router, prefix="/api/v1", tags=["Online Tests"])
 
 
 # ── Health ────────────────────────────────────────────────────────────────────

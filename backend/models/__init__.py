@@ -15,3 +15,4 @@ from models.stall_status import StallStatus # noqa
 from models.employee import Employee        # noqa
 from models.employee_checkin import EmployeeCheckin  # noqa
 from models.meeting import Meeting          # noqa
+from models.online_test import OnlineTest, TestSubmission  # noqa
