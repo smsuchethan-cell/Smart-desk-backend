@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   getOnlineTests, getOnlineTest, createOnlineTest, setOnlineTestOpen, deleteOnlineTest, deleteTestSubmission,
 } from "../api";
 import AnswerReport from "../components/AnswerReport";
+import { IMPORT_EXAMPLE, parseTests } from "../utils/parseTests";
 import toast from "react-hot-toast";
 
 const MAX_OPTIONS = 6;
@@ -81,7 +82,7 @@ function TestForm({ initial, onCancel, onCreated }) {
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="form-group">
           <label className="form-label" htmlFor="test-title">Title</label>
-          <input id="test-title" className="form-input" maxLength={255} placeholder="e.g. MATLAB basics — Unit 1"
+          <input id="test-title" className="form-input" maxLength={255} placeholder="e.g. Subject name — Unit 1"
             value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} />
         </div>
         <div className="form-group" style={{ marginBottom: 0 }}>
@@ -128,6 +129,91 @@ function TestForm({ initial, onCancel, onCreated }) {
         <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+// Checks every pasted test before anything is created.
+function readImport(text) {
+  if (!text.trim()) return { tests: [] };
+  const { error, tests } = parseTests(text);
+  if (error) return { error, tests: [] };
+  const ready = [];
+  for (const test of tests) {
+    if (!test.questions.length) return { error: `"${test.title}" has no questions`, tests: [] };
+    const result = validate(test);
+    if (result.error) return { error: `"${test.title}" — ${result.error}`, tests: [] };
+    ready.push(result.data);
+  }
+  return { tests: ready };
+}
+
+function ImportTests({ onClose }) {
+  const [text, setText] = useState("");
+  const [created, setCreated] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const { error, tests } = useMemo(() => readImport(text), [text]);
+
+  const chooseFile = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) setText(await file.text());
+  };
+
+  const submit = async () => {
+    setSaving(true);
+    let done = created;
+    try {
+      // One at a time, last first, so the newest-first list shows them in order.
+      for (; done < tests.length; done++) await createOnlineTest(tests[tests.length - 1 - done]);
+      toast.success(`${done} test${done > 1 ? "s" : ""} created`);
+      onClose();
+    } catch (err) {
+      setCreated(done);
+      setSaving(false);
+      toast.error(errorText(err, `${done} of ${tests.length} created — press the button again to continue`));
+    }
+  };
+
+  const locked = saving || created > 0;
+  return (
+    <div className="page fade-in">
+      <h2 style={{ marginBottom: 20 }}>📥 Import questions</h2>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <label className="btn btn-ghost btn-sm" style={{ marginBottom: 12 }}>
+          Choose a text file
+          <input type="file" accept=".txt,text/plain" disabled={locked} onChange={chooseFile} style={{ width: 0, height: 0, opacity: 0, position: "absolute" }} />
+        </label>
+        <div className="form-group" style={{ marginBottom: 0 }}>
+          <label className="form-label" htmlFor="import-text">Or paste the questions here. Start each test with a "Title:" line.</label>
+          <textarea id="import-text" className="form-textarea" style={{ minHeight: 280 }} placeholder={IMPORT_EXAMPLE}
+            value={text} readOnly={locked} onChange={e => setText(e.target.value)} />
+        </div>
+        {error && <p role="alert" style={{ color: "var(--danger)", marginTop: 12 }}>{error}</p>}
+      </div>
+
+      {tests.map((test, i) => (
+        <details key={i} className="card" style={{ marginBottom: 12 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>{test.title} · {test.questions.length} question{test.questions.length > 1 ? "s" : ""}</summary>
+          {test.questions.map((q, j) => (
+            <div key={j} style={{ marginTop: 14, overflowWrap: "anywhere" }}>
+              <strong style={{ whiteSpace: "pre-wrap" }}>{j + 1}. {q.text}</strong>
+              {q.options.map((option, k) => (
+                <div key={k} style={{ paddingLeft: 16, color: k === q.correct ? "var(--accent2)" : undefined, fontWeight: k === q.correct ? 700 : 400 }}>
+                  {String.fromCharCode(65 + k)}. {option}{k === q.correct && " ✓"}
+                </div>
+              ))}
+            </div>
+          ))}
+        </details>
+      ))}
+
+      <div style={{ display: "flex", gap: 12 }}>
+        <button className="btn btn-primary" disabled={saving || !tests.length} onClick={submit}>
+          {saving ? "Creating…" : `Create ${tests.length - created || ""} test${tests.length - created === 1 ? "" : "s"}`}
+        </button>
+        <button className="btn btn-ghost" disabled={saving} onClick={onClose}>{created ? "Close" : "Cancel"}</button>
+      </div>
+    </div>
   );
 }
 
@@ -212,6 +298,7 @@ export default function OnlineTests() {
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState(null);
   const [resultsId, setResultsId] = useState(null);
+  const [importing, setImporting] = useState(false);
 
   const load = () => {
     setFailed(false);
@@ -234,6 +321,7 @@ export default function OnlineTests() {
   };
 
   if (draft) return <TestForm initial={draft} onCancel={() => setDraft(null)} onCreated={() => { setDraft(null); load(); }} />;
+  if (importing) return <ImportTests onClose={() => { setImporting(false); load(); }} />;
   if (resultsId) return <TestResults testId={resultsId} onBack={() => { setResultsId(null); load(); }} />;
   if (!tests && !failed) return <div className="loading-center"><div className="spinner" /></div>;
 
@@ -241,7 +329,10 @@ export default function OnlineTests() {
     <div className="page fade-in">
       <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <h2>📝 Tests</h2>
-        <button className="btn btn-primary" onClick={() => setDraft(newTest())}>+ New test</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn btn-ghost" onClick={() => setImporting(true)}>📥 Import questions</button>
+          <button className="btn btn-primary" onClick={() => setDraft(newTest())}>+ New test</button>
+        </div>
       </div>
 
       {failed && (
