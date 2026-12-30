@@ -19,7 +19,7 @@ const HEADING = /^(chapter|unit|module|lesson)\s+(\d+|[IVX]+)\s*(?:[-–—:.]\s
 const TITLE = /^title\s*:\s*(.+)$/i;
 const SECTION = /^(section|part)\s+([A-Z]|\d+|[IVX]+)\b/i;
 const KEY_HEADING = /^(answer\s*keys?\b|answers\s*:?$)/i;
-const QUESTION = /^(?:Q(?:uestion)?\s*\.?\s*(\d+)\s*[.):\-–]?|(\d+)\s*[.)])\s+(.+)$/i;
+const QUESTION = /^(?:Q(?:uestion)?\s*\.?\s*(\d+)(?:\s*[.):\-–]\s*|\s+)|(\d+)\s*[.)](?!\d)\s*)(.+)$/i;
 const INLINE_ANSWER = /^(?:correct\s+)?ans(?:wer)?\s*[:\-–.]\s*\(?([A-F])\)?(?:[\s.,:)\-–].*)?$/i;
 const KEY_ENTRY = /(?:Q\s*\.?\s*)?(\d+)\s*[.):\-–]*\s*\(?([A-F])\)?(?=[\s,;]|$)/gi;
 const KEY_LINE = /^(?:(?:Q\s*\.?\s*)?\d+\s*[.):\-–]*\s*\(?[A-F]\)?(?:[\s,;|]+|$))+$/i;
@@ -52,8 +52,9 @@ function readOptions(line) {
 // questions, options, and answers given either after each question or in an
 // answer key. Written questions are left out and counted. Each chapter (or
 // "Title:" line) becomes one test shaped like the New test form.
-// Returns { tests, skipped } or { error }.
-export function parseTests(text, fallbackTitle = "Imported test") {
+// Without chapters, the test is named after the file, or for pasted text after
+// the first line above the questions. Returns { tests, skipped } or { error }.
+export function parseTests(text, fileTitle) {
   const tests = [];
   let test = null;
   let question = null;
@@ -62,6 +63,7 @@ export function parseTests(text, fallbackTitle = "Imported test") {
   let keyNumber = null;    // key laid out as a table: number, then letter
   let headingOpen = false; // the previous line was a long heading that may wrap
   let afterBlank = false;
+  let firstLine = null;    // pasted text often opens with the test's name
 
   const startTest = (title, number = null) => {
     test = { title, number, instructions: "", questions: [], key: {} };
@@ -103,7 +105,7 @@ export function parseTests(text, fallbackTitle = "Imported test") {
       const chapter = line.match(/(?:chapter|unit|module|lesson)\s+(\d+|[IVX]+)/i);
       const known = chapter && tests.find(t => t.number === chapter[1].toUpperCase());
       if (known) test = known;
-      if (!test) startTest(fallbackTitle);
+      if (!test) startTest(fileTitle || firstLine || "Imported test");
       inKey = true;
       question = null;
       keyNumber = null;
@@ -136,13 +138,14 @@ export function parseTests(text, fallbackTitle = "Imported test") {
 
     const start = line.match(QUESTION);
     if (start) {
-      if (!test) startTest(fallbackTitle);
+      if (!test) startTest(fileTitle || firstLine || "Imported test");
       question = { number: start[1] || start[2], text: start[3], options: [], correct: null, section, capitals: true };
       test.questions.push(question);
       continue;
     }
 
     if (!question) {
+      if (!test && !firstLine && line.length <= 120) firstLine = line;
       if (wrapsHeading && line.length <= 60) test.title = `${test.title} ${line}`.replace(/\s*\((?:LO|CO)[^)]*\)\s*$/i, "");
       continue;
     }
